@@ -28,6 +28,9 @@ on:
         description: "Git hash (or tag) for new commit. (required)"
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   compatibility-verifier:
     runs-on: ubuntu-latest
@@ -37,53 +40,25 @@ jobs:
     name: Pinot Multi-Stage Query Engine Compatibility Regression Testing against ${{ github.event.inputs.oldCommit }} and ${{ github.event.inputs.newCommit }} on ${{ matrix.test_suite }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           java-version: 25
           distribution: 'temurin'
-          cache: 'maven'
-      - name: Setup node
-        uses: actions/setup-node@v7
-        with:
-          node-version: v16.15.0
-          cache: 'npm'
-          cache-dependency-path: pinot-controller/src/main/resources/package-lock.json
-      - name: Install npm
-        run: |
-          npm install -g npm@8.5.5
-          npm --version
-      - name: Pinot Multi-Stage Query Engine Compatibility Regression Testing
-        if : ${{github.event_name == 'workflow_dispatch'}}
+      - name: Verify and replay the signed Pinot release binaries
         env:
           OLD_COMMIT: ${{ github.event.inputs.oldCommit }}
           NEW_COMMIT: ${{ github.event.inputs.newCommit }}
-          WORKING_DIR: /tmp/multi-stage-compatibility-verifier
           TEST_SUITE: ${{ matrix.test_suite }}
-          MAVEN_OPTS: >
-            -Xmx2G
-            -XX:+IgnoreUnrecognizedVMOptions
-            --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED
-            --add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED
-            --add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED
-            --add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED
-            --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED
-          PINOT_MAVEN_OPTS: >
-            -DskipShade -DfailIfNoTests=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=25
-            -Dmaven.wagon.http.retryHandler.count=30 -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
-            -B -ntp
-        timeout-minutes: 120
-        run: |
-          .github/workflows/scripts/.pinot_compatibility_verifier.sh
-      - name: Archive artifacts into zip
-        if: always()
-        run: |
-          zip -1 -r artifacts.zip /tmp/multi-stage-compatibility-verifier/*
+        timeout-minutes: 35
+        run: bash .github/workflows/scripts/.pinot_rc1_signed_compatibility.sh
       - uses: actions/upload-artifact@v7.0.1
-        name: Store multi-stage compatibility verifier work directory
+        name: Store signed-release compatibility logs
         if: always()
         with:
-          ## TODO: currently matrix.test_suite cannot be used as part of name due to invalid path character.
-          name: multi_stage_compatibility_verifier_work_dir
+          name: pinot-1.6.1-rc1-signed-multi-stage-logs
           retention-days: 3
-          path: artifacts.zip
+          path: rolling-recovery-evidence/
